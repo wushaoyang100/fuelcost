@@ -1,0 +1,1801 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智驾数据看板 — 油耗、里程与费用管理</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'system-ui', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          },
+          colors: {
+            cockpit: {
+              950: '#070b14',
+              900: '#0d1424',
+              800: '#141e33',
+              700: '#1f2d47'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    html { scroll-behavior: smooth; }
+    body {
+      font-feature-settings: "tnum" on, "lnum" on;
+    }
+    .glass-card {
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+    .glass-card:hover {
+      transform: translateY(-1px);
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.5); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-slide { animation: fadeSlide 0.25s ease-out; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-cockpit-950 dark:text-slate-100 min-h-screen antialiased selection:bg-cyan-500/30">
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-cockpit-900/85 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <!-- Brand -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-cyan-500/20 shrink-0">
+          <i data-lucide="gauge" class="w-5 h-5 text-white"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="font-semibold text-base sm:text-lg tracking-tight truncate">智驾数据看板</h1>
+            <span class="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-medium rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25 shrink-0">本地示例数据</span>
+          </div>
+          <p id="header-vehicle-label" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">我的座驾 · 92# 汽油</p>
+        </div>
+      </div>
+
+      <!-- Desktop Tabs -->
+      <nav class="hidden md:flex items-center gap-1 bg-slate-100 dark:bg-cockpit-800 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/60" aria-label="主导航">
+        <button data-tab="overview" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5 whitespace-nowrap">
+          <i data-lucide="layout-dashboard" class="w-4 h-4"></i> 总览
+        </button>
+        <button data-tab="trips" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5 whitespace-nowrap">
+          <i data-lucide="route" class="w-4 h-4"></i> 行程记录
+        </button>
+        <button data-tab="refuels" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5 whitespace-nowrap">
+          <i data-lucide="fuel" class="w-4 h-4"></i> 加油记录
+        </button>
+        <button data-tab="expenses" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5 whitespace-nowrap">
+          <i data-lucide="wallet" class="w-4 h-4"></i> 费用账本
+        </button>
+        <button data-tab="settings" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5 whitespace-nowrap">
+          <i data-lucide="settings" class="w-4 h-4"></i> 车辆设置
+        </button>
+      </nav>
+
+      <!-- Right Controls -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="unit-toggle-btn" title="切换油耗单位" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium bg-slate-100 hover:bg-slate-200 dark:bg-cockpit-800 dark:hover:bg-cockpit-700 border border-slate-200 dark:border-slate-700 transition-colors">
+          L/100km
+        </button>
+        <button id="theme-toggle-btn" title="切换深浅色主题" class="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-cockpit-800 dark:hover:bg-cockpit-700 border border-slate-200 dark:border-slate-700 transition-colors">
+          <i data-lucide="sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
+          <i data-lucide="moon" class="w-4 h-4 block dark:hidden text-slate-700"></i>
+        </button>
+        <button id="quick-add-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-cyan-600 hover:bg-cyan-500 text-white shadow-sm shadow-cyan-600/30 transition-colors whitespace-nowrap">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">记录行程</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Tab Bar -->
+    <div class="md:hidden border-t border-slate-200/70 dark:border-slate-800/70 px-3 py-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
+      <button data-tab="overview" class="nav-tab px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap flex items-center gap-1">
+        <i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i> 总览
+      </button>
+      <button data-tab="trips" class="nav-tab px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap flex items-center gap-1">
+        <i data-lucide="route" class="w-3.5 h-3.5"></i> 行程
+      </button>
+      <button data-tab="refuels" class="nav-tab px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap flex items-center gap-1">
+        <i data-lucide="fuel" class="w-3.5 h-3.5"></i> 加油
+      </button>
+      <button data-tab="expenses" class="nav-tab px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap flex items-center gap-1">
+        <i data-lucide="wallet" class="w-3.5 h-3.5"></i> 费用
+      </button>
+      <button data-tab="settings" class="nav-tab px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap flex items-center gap-1">
+        <i data-lucide="settings" class="w-3.5 h-3.5"></i> 设置
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6 pb-14">
+
+    <!-- ==================== TAB: OVERVIEW ==================== -->
+    <section id="tab-overview" class="tab-panel space-y-6 animate-fade-slide">
+      <!-- Top Control Strip: Active Trip Selector + Fuel Price Quick Edit + Actions -->
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+            <i data-lucide="navigation" class="w-4 h-4 text-cyan-500"></i>
+            <span class="font-medium">当前查看行程：</span>
+          </div>
+          <select id="active-trip-select" class="text-sm rounded-xl bg-slate-100 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-1.5 font-medium focus:outline-none focus:ring-2 focus:ring-cyan-500/50 max-w-full">
+          </select>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="flex items-center gap-2 bg-slate-100 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5">
+            <span class="text-xs text-slate-500 dark:text-slate-400">当前油价</span>
+            <span id="quick-currency-symbol" class="text-xs font-mono text-amber-500 font-semibold">¥</span>
+            <input id="quick-fuel-price" type="number" step="0.01" min="0.1" max="500" class="w-16 bg-transparent text-sm font-mono font-bold text-slate-900 dark:text-white focus:outline-none text-right" />
+            <span class="text-xs text-slate-500 dark:text-slate-400">/L</span>
+          </div>
+          <button id="open-refuel-modal-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 transition-colors">
+            <i data-lucide="fuel" class="w-3.5 h-3.5"></i> 记一次加油
+          </button>
+          <button id="open-expense-modal-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-violet-600/15 hover:bg-violet-600/25 text-violet-700 dark:text-violet-400 border border-violet-500/25 transition-colors">
+            <i data-lucide="receipt" class="w-3.5 h-3.5"></i> 记其他费用
+          </button>
+        </div>
+      </div>
+
+      <!-- Primary 8 KPI Grid (Covers every single metric requested by user) -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- 1. 单次行驶公里 -->
+        <div class="glass-card rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm relative overflow-hidden">
+          <div class="flex items-start justify-between">
+            <span class="text-xs font-medium text-slate-500 dark:text-slate-400">单次行驶公里</span>
+            <span class="p-2 rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400"><i data-lucide="milestone" class="w-4 h-4"></i></span>
+          </div>
+          <div class="mt-2 flex items-baseline gap-1.5">
+            <span id="kpi-single-dist" class="text-3xl font-bold font-mono tracking-tight">0.0</span>
+            <span class="text-xs text-slate-500 dark:text-slate-400">km</span>
+          </div>
+          <p id="kpi-single-dist-sub" class="mt-2 text-xs text-slate-500 dark:text-slate-400 truncate">时长 0 分钟 · 均速 0 km/h</p>
+        </div>
+
+        <!-- 2. 总行驶公里 -->
+        <div class="glass-card rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div class="flex items-start justify-between">
+            <span class="text-xs font-medium text-slate-500 dark:text-slate-400">总行驶公里（表显）</span>
+            <span class="p-2 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400"><i data-lucide="gauge" class="w-4 h-4"></i></span>
+          </div>
+          <div class="mt-2 flex items-baseline gap-1.5">
+            <span id="kpi-total-dist" class="text-3xl font-bold font-mono tracking-tight">0</span>
+            <span class="text-xs text-slate-500 dark:text-slate-400">km</span>
+          </div>
+          <p id="kpi-total-dist-sub" class="mt-2 text-xs text-slate-500 dark:text-slate-400 truncate">已记录 0 段行程</p>
+        </div>
+
+        <!-- 3. 本次行驶油耗 (L) -->
+        <div class="glass-card rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div class="flex items-start justify-between">
+            <span class="text-xs font-medium text-slate-500 dark:text-slate-400">本次行驶油耗（消耗油量）</span>
+            <span class="p-2 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400"><i data-lucide="droplets" class="w-4 h-4"></i></span>
+          </div>
+          <div class="mt-2 flex items-baseline gap-1.5">
+            <span id="kpi-trip-fuel-l" class="text-3xl font-bold font-mono tracking-tight">0.00</span>
+            <span class="text-xs text-slate-500 dark:text-slate-400">L</span>
+          </div>
+          <p id="kpi-trip-fuel-cost" class="mt-2 text-xs text-amber-600 dark:text-amber-400 font-medium truncate">约 ¥0.00 · 碳排放 0.0 kg</p>
+        </div>
+
+        <!-- 4. 单次平均燃油 (油耗率) -->
+        <div class="glass-card rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div class="flex items-start justify-between">
+            <span class="text-xs font-medium text-slate-500 dark:text-slate-400">单次平均燃油</span>
+            <span class="p-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"><i data-lucide="flame" class="w-4 h-4"></i></span>
+          </div>
+          <div class="mt-2 flex items-baseline gap-1.5">
+            <span id="kpi-single-avg-fuel" class="text-3xl font-bold font-mono tracking-tight">0.00</span>
+            <span class="unit-label text-xs text-slate-500 dark:text-slate-400">L/100km</span>
+          </div>
+          <div id="kpi-single-vs-total" class="mt-2 text-xs flex items-center gap-1 text-emerald-600 dark:text-emerald-400">较总均油耗 —</div>
+        </div>
+
+        <!-- 5. 总平均油耗 -->
+        <div class="glass-card rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div class="flex items-start justify-between">
+            <span class="text-xs font-medium text-slate-500 dark:text-slate-400">总平均油耗</span>
+            <span class="p-2 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400"><i data-lucide="activity" class="w-4 h-4"></i></span>
+          </div>
+          <div class="mt-2 flex items-baseline gap-1.5">
+            <span id="kpi-total-avg-fuel" class="text-3xl font-bold font-mono tracking-tight">0.00</span>
+            <span class="unit-label text-xs text-slate-500 dark:text-slate-400">L/100km</span>
+          </div>
+          <p id="kpi-total-avg-sub" class="mt-2 text-xs text-slate-500 dark:text-slate-400 truncate">每公里约 ¥0.00</p>
+        </div>
+
+        <!-- 6. 上次加油后的总行驶距离 -->
+        <div class="glass-card rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div class="flex items-start justify-between">
+            <span class="text-xs font-medium text-slate-500 dark:text-slate-400">上次加油后行驶距离</span>
+            <span class="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"><i data-lucide="compass" class="w-4 h-4"></i></span>
+          </div>
+          <div class="mt-2 flex items-baseline gap-1.5">
+            <span id="kpi-since-refuel-dist" class="text-3xl font-bold font-mono tracking-tight">0.0</span>
+            <span class="text-xs text-slate-500 dark:text-slate-400">km</span>
+          </div>
+          <p id="kpi-since-refuel-sub" class="mt-2 text-xs text-slate-500 dark:text-slate-400 truncate">上次加油：—</p>
+        </div>
+
+        <!-- 7. 本次行程总费用 -->
+        <div class="glass-card rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div class="flex items-start justify-between">
+            <span class="text-xs font-medium text-slate-500 dark:text-slate-400">本次行驶费用</span>
+            <span class="p-2 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400"><i data-lucide="coins" class="w-4 h-4"></i></span>
+          </div>
+          <div class="mt-2 flex items-baseline gap-1">
+            <span class="currency-label text-lg font-semibold text-rose-600 dark:text-rose-400">¥</span>
+            <span id="kpi-trip-total-cost" class="text-3xl font-bold font-mono tracking-tight">0.00</span>
+          </div>
+          <p id="kpi-trip-cost-sub" class="mt-2 text-xs text-slate-500 dark:text-slate-400 truncate">油费 ¥0 + 过路/停车 ¥0</p>
+        </div>
+
+        <!-- 8. 累计用车总费用 -->
+        <div class="glass-card rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div class="flex items-start justify-between">
+            <span class="text-xs font-medium text-slate-500 dark:text-slate-400">累计总费用（油+杂费）</span>
+            <span class="p-2 rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400"><i data-lucide="wallet" class="w-4 h-4"></i></span>
+          </div>
+          <div class="mt-2 flex items-baseline gap-1">
+            <span class="currency-label text-lg font-semibold text-violet-600 dark:text-violet-400">¥</span>
+            <span id="kpi-cumulative-cost" class="text-3xl font-bold font-mono tracking-tight">0.00</span>
+          </div>
+          <p id="kpi-cumulative-cost-sub" class="mt-2 text-xs text-slate-500 dark:text-slate-400 truncate">油费 ¥0 · 其他 ¥0</p>
+        </div>
+      </div>
+
+      <!-- Tank Gauge & Secondary Telemetry Strip -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <!-- Fuel Tank & Estimated Range -->
+        <div class="lg:col-span-2 rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold flex items-center gap-2">
+                <i data-lucide="battery-charging" class="w-4 h-4 text-emerald-500"></i>
+                油箱余量与预估续航
+              </h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">基于上次加油量与之后行程耗油估算，按总平均油耗计算续航</p>
+            </div>
+            <div class="text-right">
+              <span id="tank-range-km" class="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">0</span>
+              <span class="text-xs text-slate-500 dark:text-slate-400">km 可行驶</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1.5 font-mono">
+              <span id="tank-remaining-l" class="font-semibold text-slate-700 dark:text-slate-200">剩余 0.0 L</span>
+              <span id="tank-percent" class="text-slate-500 dark:text-slate-400">0%</span>
+            </div>
+            <div class="h-4 w-full bg-slate-100 dark:bg-cockpit-800 rounded-full overflow-hidden p-0.5 border border-slate-200/70 dark:border-slate-700/70">
+              <div id="tank-bar" class="h-full rounded-full bg-gradient-to-r from-emerald-500 via-cyan-500 to-sky-500 transition-all duration-500" style="width: 50%"></div>
+            </div>
+            <div class="flex justify-between text-[11px] text-slate-400 mt-1.5 font-mono">
+              <span>E (空)</span>
+              <span>1/4</span>
+              <span>1/2</span>
+              <span>3/4</span>
+              <span id="tank-capacity-label">F (55L)</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div>
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">累计耗油量</span>
+              <p id="stat-total-fuel-l" class="text-sm font-mono font-semibold mt-0.5">0.0 L</p>
+            </div>
+            <div>
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">累计驾驶时长</span>
+              <p id="stat-total-duration" class="text-sm font-mono font-semibold mt-0.5">0h 0m</p>
+            </div>
+            <div>
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">综合平均车速</span>
+              <p id="stat-avg-speed" class="text-sm font-mono font-semibold mt-0.5">0 km/h</p>
+            </div>
+            <div>
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">累计碳排放</span>
+              <p id="stat-total-co2" class="text-sm font-mono font-semibold mt-0.5">0.0 kg</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Fuel Cost & Trip Simulator Card -->
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold flex items-center gap-2">
+              <i data-lucide="calculator" class="w-4 h-4 text-cyan-500"></i>
+              行程油费快速测算
+            </h2>
+            <span class="text-[11px] px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-600 dark:text-cyan-400">实时</span>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-slate-500 dark:text-slate-400">计划里程</span>
+                <span class="font-mono font-semibold"><span id="calc-dist-val">120</span> km</span>
+              </div>
+              <input id="calc-dist-input" type="range" min="10" max="1000" step="5" value="120" class="w-full accent-cyan-500 cursor-pointer" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-slate-500 dark:text-slate-400">预计百公里油耗</span>
+                <span class="font-mono font-semibold"><span id="calc-cons-val">7.2</span> L/100km</span>
+              </div>
+              <input id="calc-cons-input" type="range" min="3.0" max="18.0" step="0.1" value="7.2" class="w-full accent-emerald-500 cursor-pointer" />
+            </div>
+
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <span class="text-slate-500 dark:text-slate-400">单价（同步油价）</span>
+              <div class="flex items-center gap-1 bg-slate-100 dark:bg-cockpit-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                <span class="currency-label text-amber-500 font-mono">¥</span>
+                <input id="calc-price-input" type="number" step="0.01" min="0.1" value="7.85" class="w-16 bg-transparent font-mono font-semibold text-right focus:outline-none" />
+                <span class="text-slate-400">/L</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-center">
+            <div class="rounded-xl bg-slate-50 dark:bg-cockpit-800/80 p-2">
+              <span class="text-[10px] text-slate-500 dark:text-slate-400 block">预计耗油</span>
+              <span id="calc-out-liters" class="text-sm font-mono font-bold text-amber-600 dark:text-amber-400">8.64 L</span>
+            </div>
+            <div class="rounded-xl bg-slate-50 dark:bg-cockpit-800/80 p-2">
+              <span class="text-[10px] text-slate-500 dark:text-slate-400 block">预计油费</span>
+              <span id="calc-out-cost" class="text-sm font-mono font-bold text-cyan-600 dark:text-cyan-400">¥67.82</span>
+            </div>
+            <div class="rounded-xl bg-slate-50 dark:bg-cockpit-800/80 p-2">
+              <span class="text-[10px] text-slate-500 dark:text-slate-400 block">每公里</span>
+              <span id="calc-out-perkm" class="text-sm font-mono font-bold text-emerald-600 dark:text-emerald-400">¥0.57</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts Row -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <!-- Trend Line Chart -->
+        <div class="lg:col-span-2 rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-sm font-semibold">历史趋势分析</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400">追踪每次行程与加油的效率波动</p>
+            </div>
+            <div class="inline-flex rounded-xl bg-slate-100 dark:bg-cockpit-800 p-1 border border-slate-200/70 dark:border-slate-700/60">
+              <button data-chart="consumption" class="chart-mode-btn px-2.5 py-1 rounded-lg text-xs font-medium transition-colors">油耗</button>
+              <button data-chart="price" class="chart-mode-btn px-2.5 py-1 rounded-lg text-xs font-medium transition-colors">油价</button>
+              <button data-chart="distance" class="chart-mode-btn px-2.5 py-1 rounded-lg text-xs font-medium transition-colors">里程</button>
+            </div>
+          </div>
+          <div class="relative h-72 w-full">
+            <canvas id="trendChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Cost Breakdown Doughnut -->
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col">
+          <div class="mb-4">
+            <h2 class="text-sm font-semibold">用车费用构成</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400">燃油、过路、停车及其他开销占比</p>
+          </div>
+          <div class="relative h-56 w-full flex-1">
+            <canvas id="costDoughnutChart"></canvas>
+          </div>
+          <div id="cost-legend" class="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-3 text-xs"></div>
+        </div>
+      </div>
+
+      <!-- Recent Trips Quick Table -->
+      <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold flex items-center gap-2">
+            <i data-lucide="clock" class="w-4 h-4 text-cyan-500"></i> 最近行程明细
+          </h2>
+          <button data-jump-tab="trips" class="text-xs text-cyan-600 dark:text-cyan-400 hover:underline font-medium flex items-center gap-1">
+            查看全部 <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead>
+              <tr class="text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                <th class="pb-2.5 pr-3 font-medium">日期</th>
+                <th class="pb-2.5 pr-3 font-medium">行程</th>
+                <th class="pb-2.5 pr-3 font-medium text-right">里程 (km)</th>
+                <th class="pb-2.5 pr-3 font-medium text-right">耗油 (L)</th>
+                <th class="pb-2.5 pr-3 font-medium text-right">单次油耗</th>
+                <th class="pb-2.5 pr-3 font-medium text-right">油费</th>
+                <th class="pb-2.5 font-medium text-right">状态</th>
+              </tr>
+            </thead>
+            <tbody id="recent-trips-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/70"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: TRIPS ==================== -->
+    <section id="tab-trips" class="tab-panel hidden space-y-5 animate-fade-slide">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-semibold">行程记录</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">管理所有单次行驶公里数、耗时、平均油耗、过路/停车费</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="trip-search-input" type="text" placeholder="搜索行程名称或备注..." class="pl-9 pr-3 py-1.5 rounded-xl text-sm bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-cyan-500/40" />
+          </div>
+          <button id="add-trip-btn-2" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-sm font-medium bg-cyan-600 hover:bg-cyan-500 text-white transition-colors">
+            <i data-lucide="plus" class="w-4 h-4"></i> 新增行程
+          </button>
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 dark:bg-cockpit-800/70 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+              <tr>
+                <th class="py-3 px-4 font-medium">日期</th>
+                <th class="py-3 px-4 font-medium">行程 / 路线</th>
+                <th class="py-3 px-4 font-medium text-right">里程</th>
+                <th class="py-3 px-4 font-medium text-right">耗油量</th>
+                <th class="py-3 px-4 font-medium text-right">单次平均油耗</th>
+                <th class="py-3 px-4 font-medium text-right">均速</th>
+                <th class="py-3 px-4 font-medium text-right">油费</th>
+                <th class="py-3 px-4 font-medium text-right">过路+停车</th>
+                <th class="py-3 px-4 font-medium text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="all-trips-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/70"></tbody>
+          </table>
+        </div>
+        <div id="trips-empty-state" class="hidden py-12 text-center text-sm text-slate-400">暂无匹配的行程记录</div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: REFUELS ==================== -->
+    <section id="tab-refuels" class="tab-panel hidden space-y-5 animate-fade-slide">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-semibold">加油记录</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">追踪历次加油油价、加油升数、总表里程与油费变化</p>
+        </div>
+        <button id="add-refuel-btn-2" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-sm font-medium bg-emerald-600 hover:bg-emerald-500 text-white transition-colors self-start sm:self-auto">
+          <i data-lucide="plus" class="w-4 h-4"></i> 新增加油记录
+        </button>
+      </div>
+
+      <!-- Refuel Summary Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <span class="text-xs text-slate-500 dark:text-slate-400">累计加油次数</span>
+          <p id="refuel-stat-count" class="text-2xl font-bold font-mono mt-1">0 次</p>
+        </div>
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <span class="text-xs text-slate-500 dark:text-slate-400">加权平均油价</span>
+          <p id="refuel-stat-avg-price" class="text-2xl font-bold font-mono mt-1 text-amber-600 dark:text-amber-400">¥0.00 /L</p>
+        </div>
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <span class="text-xs text-slate-500 dark:text-slate-400">累计加油总额</span>
+          <p id="refuel-stat-total-cost" class="text-2xl font-bold font-mono mt-1 text-emerald-600 dark:text-emerald-400">¥0.00</p>
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 dark:bg-cockpit-800/70 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+              <tr>
+                <th class="py-3 px-4 font-medium">日期</th>
+                <th class="py-3 px-4 font-medium">加油站 / 备注</th>
+                <th class="py-3 px-4 font-medium text-right">表显里程</th>
+                <th class="py-3 px-4 font-medium text-right">油价</th>
+                <th class="py-3 px-4 font-medium text-right">加油量</th>
+                <th class="py-3 px-4 font-medium text-right">实付金额</th>
+                <th class="py-3 px-4 font-medium text-center">跳枪加满</th>
+                <th class="py-3 px-4 font-medium text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="all-refuels-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/70"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: EXPENSES ==================== -->
+    <section id="tab-expenses" class="tab-panel hidden space-y-5 animate-fade-slide">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-semibold">费用账本</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">汇总保养、保险、停车、过路、洗车与维修等全周期用车开支</p>
+        </div>
+        <button id="add-expense-btn-2" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-sm font-medium bg-violet-600 hover:bg-violet-500 text-white transition-colors self-start sm:self-auto">
+          <i data-lucide="plus" class="w-4 h-4"></i> 记录新费用
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+          <h3 class="text-sm font-semibold mb-3">月度总支出趋势（油费 + 其他费用）</h3>
+          <div class="relative h-64 w-full">
+            <canvas id="monthlyExpenseChart"></canvas>
+          </div>
+        </div>
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between gap-3">
+          <h3 class="text-sm font-semibold">成本效率快照</h3>
+          <div class="space-y-3">
+            <div class="flex justify-between items-center py-2 border-b border-slate-100 dark:border-slate-800">
+              <span class="text-xs text-slate-500 dark:text-slate-400">每公里纯油费</span>
+              <span id="exp-fuel-per-km" class="font-mono font-semibold text-amber-600 dark:text-amber-400">¥0.00 /km</span>
+            </div>
+            <div class="flex justify-between items-center py-2 border-b border-slate-100 dark:border-slate-800">
+              <span class="text-xs text-slate-500 dark:text-slate-400">每公里综合总成本</span>
+              <span id="exp-total-per-km" class="font-mono font-semibold text-violet-600 dark:text-violet-400">¥0.00 /km</span>
+            </div>
+            <div class="flex justify-between items-center py-2 border-b border-slate-100 dark:border-slate-800">
+              <span class="text-xs text-slate-500 dark:text-slate-400">过路费 + 停车费（行程内）</span>
+              <span id="exp-trip-extras" class="font-mono font-semibold">¥0.00</span>
+            </div>
+            <div class="flex justify-between items-center py-2">
+              <span class="text-xs text-slate-500 dark:text-slate-400">账本其他支出总额</span>
+              <span id="exp-ledger-total" class="font-mono font-semibold">¥0.00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 dark:bg-cockpit-800/70 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+              <tr>
+                <th class="py-3 px-4 font-medium">日期</th>
+                <th class="py-3 px-4 font-medium">类别</th>
+                <th class="py-3 px-4 font-medium">说明 / 备注</th>
+                <th class="py-3 px-4 font-medium text-right">金额</th>
+                <th class="py-3 px-4 font-medium text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="all-expenses-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/70"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB: SETTINGS ==================== -->
+    <section id="tab-settings" class="tab-panel hidden space-y-5 animate-fade-slide">
+      <div>
+        <h2 class="text-xl font-semibold">车辆参数与数据管理</h2>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">所有数据保存在当前浏览器本地，支持随时导入/导出 JSON 或 CSV</p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Vehicle Form -->
+        <form id="settings-form" class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+          <h3 class="text-sm font-semibold border-b border-slate-100 dark:border-slate-800 pb-2.5">车辆基础设置</h3>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">车辆名称</label>
+              <input id="set-vehicle-name" type="text" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/40" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">燃油标号</label>
+              <select id="set-fuel-grade" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/40">
+                <option value="92# 汽油">92# 汽油</option>
+                <option value="95# 汽油">95# 汽油</option>
+                <option value="98# 汽油">98# 汽油</option>
+                <option value="0# 柴油">0# 柴油</option>
+                <option value="日本レギュラー">日本レギュラー (Regular)</option>
+                <option value="日本ハイオク">日本ハイオク (High-Octane)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">当前默认油价 (/L)</label>
+              <input id="set-fuel-price" type="number" step="0.01" min="0.1" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-cyan-500/40" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">货币符号</label>
+              <select id="set-currency" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/40">
+                <option value="¥">¥ (人民币 / 日元)</option>
+                <option value="$">$ (美元)</option>
+                <option value="€">€ (欧元)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">油箱总容量 (L)</label>
+              <input id="set-tank-cap" type="number" step="1" min="10" max="200" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-cyan-500/40" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">初始表显里程 (km)</label>
+              <input id="set-initial-odo" type="number" step="1" min="0" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-cyan-500/40" />
+            </div>
+          </div>
+
+          <div class="pt-2 flex justify-end">
+            <button type="submit" class="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium transition-colors flex items-center gap-1.5">
+              <i data-lucide="save" class="w-4 h-4"></i> 保存设置
+            </button>
+          </div>
+        </form>
+
+        <!-- Backup / Reset Card -->
+        <div class="rounded-2xl bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+          <h3 class="text-sm font-semibold border-b border-slate-100 dark:border-slate-800 pb-2.5">数据备份与恢复</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            你可以将行程、加油和费用记录导出为 JSON 完整备份或 CSV 表格文件，用于 Excel 分析或跨设备导入恢复。
+          </p>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button id="export-json-btn" class="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-cockpit-800 dark:hover:bg-cockpit-700 border border-slate-200 dark:border-slate-700 text-sm font-medium transition-colors">
+              <i data-lucide="download" class="w-4 h-4 text-cyan-500"></i> 导出 JSON 备份
+            </button>
+            <button id="export-csv-btn" class="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-cockpit-800 dark:hover:bg-cockpit-700 border border-slate-200 dark:border-slate-700 text-sm font-medium transition-colors">
+              <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-500"></i> 导出行程 CSV
+            </button>
+            <label class="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-cockpit-800 dark:hover:bg-cockpit-700 border border-slate-200 dark:border-slate-700 text-sm font-medium transition-colors cursor-pointer sm:col-span-2">
+              <i data-lucide="upload" class="w-4 h-4 text-blue-500"></i> 从 JSON 文件导入恢复
+              <input id="import-json-input" type="file" accept=".json,application/json" class="hidden" />
+            </label>
+          </div>
+
+          <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-3">
+            <button id="reset-demo-btn" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-400 border border-amber-500/25 transition-colors">
+              恢复默认示例数据
+            </button>
+            <button id="clear-all-btn" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-400 border border-rose-500/25 transition-colors">
+              清空全部记录
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL: ADD/EDIT TRIP ==================== -->
+  <div id="trip-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div class="bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-fade-slide">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+        <h3 class="font-semibold text-base flex items-center gap-2">
+          <i data-lucide="route" class="w-4 h-4 text-cyan-500"></i> 记录新行程
+        </h3>
+        <button data-close-modal="trip-modal" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-cockpit-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="trip-form" class="p-5 space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">日期</label>
+            <input name="date" type="date" required class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">行程名称</label>
+            <input name="name" type="text" required placeholder="例如：早高峰通勤" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">单次行驶公里 (km)</label>
+            <input name="distanceKm" type="number" step="0.1" min="0.1" required placeholder="35.5" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-cyan-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">本次耗油量 (L)</label>
+            <input name="fuelUsedL" type="number" step="0.01" min="0.01" required placeholder="2.65" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-cyan-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">驾驶时长 (分钟)</label>
+            <input name="durationMin" type="number" step="1" min="1" value="45" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-cyan-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">过路费</label>
+            <input name="highwayFee" type="number" step="0.01" min="0" value="0" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-cyan-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">停车费</label>
+            <input name="parkingFee" type="number" step="0.01" min="0" value="0" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-cyan-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">路况/备注</label>
+            <input name="note" type="text" placeholder="畅通/拥堵/高速" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/40" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" data-close-modal="trip-modal" class="px-4 py-2 rounded-xl text-sm bg-slate-100 hover:bg-slate-200 dark:bg-cockpit-800 dark:hover:bg-cockpit-700">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-sm font-medium bg-cyan-600 hover:bg-cyan-500 text-white">保存行程</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ADD REFUEL ==================== -->
+  <div id="refuel-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div class="bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-fade-slide">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+        <h3 class="font-semibold text-base flex items-center gap-2">
+          <i data-lucide="fuel" class="w-4 h-4 text-emerald-500"></i> 新增加油记录
+        </h3>
+        <button data-close-modal="refuel-modal" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-cockpit-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="refuel-form" class="p-5 space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">日期</label>
+            <input name="date" type="date" required class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">当前表显里程 (km)</label>
+            <input name="odometerKm" type="number" step="1" min="0" required class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">油价 (/L)</label>
+            <input name="pricePerL" type="number" step="0.01" min="0.1" required class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">加油升数 (L)</label>
+            <input name="liters" type="number" step="0.01" min="0.1" required class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          </div>
+          <div class="col-span-2">
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">加油站 / 备注</label>
+            <input name="station" type="text" placeholder="例如：中石化XX站" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          </div>
+          <label class="col-span-2 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+            <input name="isFull" type="checkbox" checked class="rounded accent-emerald-500" />
+            本次跳枪加满（勾选后油箱余量估算将重置为满箱）
+          </label>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" data-close-modal="refuel-modal" class="px-4 py-2 rounded-xl text-sm bg-slate-100 hover:bg-slate-200 dark:bg-cockpit-800 dark:hover:bg-cockpit-700">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-sm font-medium bg-emerald-600 hover:bg-emerald-500 text-white">保存加油记录</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ADD EXPENSE ==================== -->
+  <div id="expense-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div class="bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-slide">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+        <h3 class="font-semibold text-base flex items-center gap-2">
+          <i data-lucide="receipt" class="w-4 h-4 text-violet-500"></i> 记录其他费用
+        </h3>
+        <button data-close-modal="expense-modal" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-cockpit-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="expense-form" class="p-5 space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">日期</label>
+            <input name="date" type="date" required class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">费用类别</label>
+            <select name="category" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/40">
+              <option value="保养">保养</option>
+              <option value="保险">保险</option>
+              <option value="停车">停车</option>
+              <option value="过路费">过路费</option>
+              <option value="洗车">洗车</option>
+              <option value="维修">维修</option>
+              <option value="其他">其他</option>
+            </select>
+          </div>
+          <div class="col-span-2">
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">金额</label>
+            <input name="amount" type="number" step="0.01" min="0.01" required placeholder="150.00" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-violet-500/40" />
+          </div>
+          <div class="col-span-2">
+            <label class="block text-xs text-slate-500 dark:text-slate-400 mb-1">备注说明</label>
+            <input name="note" type="text" placeholder="例如：小保养更换机油机滤" class="w-full rounded-xl bg-slate-50 dark:bg-cockpit-800 border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500/40" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" data-close-modal="expense-modal" class="px-4 py-2 rounded-xl text-sm bg-slate-100 hover:bg-slate-200 dark:bg-cockpit-800 dark:hover:bg-cockpit-700">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-sm font-medium bg-violet-600 hover:bg-violet-500 text-white">保存费用</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CONFIRM ==================== -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div class="bg-white dark:bg-cockpit-900 border border-slate-200 dark:border-slate-700 rounded-2xl w-full max-w-sm shadow-2xl p-5 space-y-4">
+      <h3 id="confirm-title" class="font-semibold text-base">确认操作</h3>
+      <p id="confirm-msg" class="text-sm text-slate-500 dark:text-slate-400"></p>
+      <div class="flex justify-end gap-2">
+        <button id="confirm-cancel-btn" class="px-3.5 py-1.5 rounded-xl text-sm bg-slate-100 hover:bg-slate-200 dark:bg-cockpit-800 dark:hover:bg-cockpit-700">取消</button>
+        <button id="confirm-ok-btn" class="px-3.5 py-1.5 rounded-xl text-sm font-medium bg-rose-600 hover:bg-rose-500 text-white">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    (() => {
+      const STORAGE_KEY = 'smart_driving_dashboard_v1';
+      const CO2_PER_LITER = 2.31; // kg CO2 per liter gasoline (approx.)
+
+      const DEFAULT_DATA = {
+        settings: {
+          vehicleName: '我的座驾',
+          fuelGrade: '92# 汽油',
+          fuelPrice: 7.85,
+          currency: '¥',
+          tankCapacity: 55,
+          initialOdometer: 26500,
+          unitConsumption: 'L/100km',
+          darkMode: true
+        },
+        refuels: [
+          { id: 'r1', date: '2026-10-12', odometerKm: 26540, liters: 42.5, pricePerL: 7.62, isFull: true, station: '中石化城东站' },
+          { id: 'r2', date: '2026-11-04', odometerKm: 27085, liters: 40.8, pricePerL: 7.75, isFull: true, station: '壳牌高新站' },
+          { id: 'r3', date: '2026-11-26', odometerKm: 27660, liters: 44.2, pricePerL: 7.91, isFull: true, station: '中石油环城站' },
+          { id: 'r4', date: '2026-12-16', odometerKm: 28190, liters: 38.6, pricePerL: 7.85, isFull: true, station: '中石化城东站' }
+        ],
+        trips: [
+          { id: 't1', date: '2026-11-10', name: '早高峰跨区通勤', distanceKm: 42.5, durationMin: 68, fuelUsedL: 3.48, highwayFee: 0, parkingFee: 15, note: '城区拥堵' },
+          { id: 't2', date: '2026-11-15', name: '周末郊野自驾', distanceKm: 168.0, durationMin: 150, fuelUsedL: 10.75, highwayFee: 45, parkingFee: 20, note: '高速为主，巡航省油' },
+          { id: 't3', date: '2026-11-22', name: '晚间机场接送', distanceKm: 86.4, durationMin: 78, fuelUsedL: 5.96, highwayFee: 25, parkingFee: 10, note: '高架畅通' },
+          { id: 't4', date: '2026-12-03', name: '雨天市区往返', distanceKm: 54.2, durationMin: 92, fuelUsedL: 4.55, highwayFee: 0, parkingFee: 12, note: '雨天开除雾空调' },
+          { id: 't5', date: '2026-12-11', name: '城际商务出行', distanceKm: 215.0, durationMin: 185, fuelUsedL: 13.76, highwayFee: 68, parkingFee: 30, note: '全程高速' },
+          { id: 't6', date: '2026-12-18', name: '日常上班通勤', distanceKm: 36.8, durationMin: 52, fuelUsedL: 2.83, highwayFee: 0, parkingFee: 8, note: '上次加油后首段' },
+          { id: 't7', date: '2026-12-21', name: '商场购物往返', distanceKm: 28.4, durationMin: 46, fuelUsedL: 2.38, highwayFee: 0, parkingFee: 18, note: '地库排队' },
+          { id: 't8', date: '2026-12-24', name: '海滨公路夜游', distanceKm: 94.5, durationMin: 95, fuelUsedL: 6.24, highwayFee: 15, parkingFee: 0, note: '路况良好' },
+          { id: 't9', date: '2026-12-27', name: '早间跨城拜访', distanceKm: 62.6, durationMin: 64, fuelUsedL: 4.26, highwayFee: 20, parkingFee: 10, note: '当前行程' }
+        ],
+        expenses: [
+          { id: 'e1', date: '2026-10-20', category: '洗车', amount: 45, note: '精洗外观与内饰' },
+          { id: 'e2', date: '2026-11-08', category: '保养', amount: 480, note: '常规小保养（机油机滤）' },
+          { id: 'e3', date: '2026-11-28', category: '停车', amount: 260, note: '月度固定车位租金' },
+          { id: 'e4', date: '2026-12-14', category: '洗车', amount: 35, note: '自助高压洗车' },
+          { id: 'e5', date: '2026-12-20', category: '其他', amount: 68, note: '冬季玻璃水 + 雨刮片' }
+        ]
+      };
+
+      let state = loadState();
+      let activeTab = 'overview';
+      let activeTripId = null;
+      let chartMode = 'consumption';
+      let trendChartInstance = null;
+      let doughnutChartInstance = null;
+      let monthlyChartInstance = null;
+      let pendingConfirmAction = null;
+
+      function deepClone(obj) {
+        return JSON.parse(JSON.stringify(obj));
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.settings && Array.isArray(parsed.trips) && Array.isArray(parsed.refuels)) {
+              return parsed;
+            }
+          }
+        } catch (e) { /* fallback to default */ }
+        return deepClone(DEFAULT_DATA);
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) { /* ignore quota or sandbox errors */ }
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function fmtMoney(val) {
+        const num = Number.isFinite(val) ? val : 0;
+        return `${state.settings.currency}${num.toFixed(2)}`;
+      }
+
+      function formatConsumption(lPer100) {
+        if (!Number.isFinite(lPer100) || lPer100 <= 0) return '0.00';
+        if (state.settings.unitConsumption === 'km/L') {
+          return (100 / lPer100).toFixed(2);
+        }
+        return lPer100.toFixed(2);
+      }
+
+      function showToast(msg, type = 'success') {
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        const colorCls = type === 'error'
+          ? 'bg-rose-600 text-white'
+          : type === 'info'
+          ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900'
+          : 'bg-emerald-600 text-white';
+        el.className = `pointer-events-auto px-4 py-2.5 rounded-xl text-sm font-medium shadow-lg flex items-center gap-2 animate-fade-slide ${colorCls}`;
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => el.remove(), 260);
+        }, 2600);
+      }
+
+      function openConfirm(title, msg, onConfirm) {
+        document.getElementById('confirm-title').textContent = title;
+        document.getElementById('confirm-msg').textContent = msg;
+        pendingConfirmAction = onConfirm;
+        const m = document.getElementById('confirm-modal');
+        m.classList.remove('hidden');
+        m.classList.add('flex');
+      }
+
+      function closeModal(id) {
+        const m = document.getElementById(id);
+        if (m) {
+          m.classList.add('hidden');
+          m.classList.remove('flex');
+        }
+      }
+
+      function openModal(id) {
+        const m = document.getElementById(id);
+        if (m) {
+          const today = new Date().toISOString().slice(0, 10);
+          const dateInput = m.querySelector('input[name="date"]');
+          if (dateInput && !dateInput.value) dateInput.value = today;
+          if (id === 'refuel-modal') {
+            const metrics = computeMetrics();
+            const odoInput = m.querySelector('input[name="odometerKm"]');
+            const priceInput = m.querySelector('input[name="pricePerL"]');
+            if (odoInput) odoInput.value = Math.round(metrics.totalOdometer);
+            if (priceInput) priceInput.value = state.settings.fuelPrice.toFixed(2);
+          }
+          m.classList.remove('hidden');
+          m.classList.add('flex');
+        }
+      }
+
+      function computeMetrics() {
+        const sortedTrips = [...state.trips].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+        const sortedRefuels = [...state.refuels].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+        const latestRefuel = sortedRefuels.length ? sortedRefuels[sortedRefuels.length - 1] : null;
+
+        const totalTripDist = sortedTrips.reduce((s, t) => s + (Number(t.distanceKm) || 0), 0);
+        const totalFuelUsedL = sortedTrips.reduce((s, t) => s + (Number(t.fuelUsedL) || 0), 0);
+        const totalDurationMin = sortedTrips.reduce((s, t) => s + (Number(t.durationMin) || 0), 0);
+        const totalTripHighway = sortedTrips.reduce((s, t) => s + (Number(t.highwayFee) || 0), 0);
+        const totalTripParking = sortedTrips.reduce((s, t) => s + (Number(t.parkingFee) || 0), 0);
+
+        const totalRefuelOdo = latestRefuel ? Number(latestRefuel.odometerKm) : 0;
+        const tripsAfterRefuel = latestRefuel
+          ? sortedTrips.filter(t => t.date > latestRefuel.date)
+          : sortedTrips;
+
+        const distSinceRefuel = tripsAfterRefuel.reduce((s, t) => s + (Number(t.distanceKm) || 0), 0);
+        const fuelSinceRefuel = tripsAfterRefuel.reduce((s, t) => s + (Number(t.fuelUsedL) || 0), 0);
+
+        const baseOdo = Math.max(Number(state.settings.initialOdometer) + totalTripDist, totalRefuelOdo + distSinceRefuel);
+        const totalAvgLPer100 = totalTripDist > 0 ? (totalFuelUsedL / totalTripDist) * 100 : 0;
+        const overallAvgSpeed = totalDurationMin > 0 ? (totalTripDist / (totalDurationMin / 60)) : 0;
+
+        // Fuel cost calculation: use refuel spend if refuels exist for cumulative fuel spend, else trip fuel * price
+        const totalRefuelCost = sortedRefuels.reduce((s, r) => s + (Number(r.liters) * Number(r.pricePerL)), 0);
+        const totalRefuelLiters = sortedRefuels.reduce((s, r) => s + Number(r.liters), 0);
+        const avgRefuelPrice = totalRefuelLiters > 0 ? totalRefuelCost / totalRefuelLiters : Number(state.settings.fuelPrice);
+
+        const estimatedTripFuelCostTotal = totalFuelUsedL * Number(state.settings.fuelPrice);
+        const totalLedgerExpenses = state.expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+        const cumulativeFuelSpend = totalRefuelCost > 0 ? totalRefuelCost : estimatedTripFuelCostTotal;
+        const cumulativeTotalCost = cumulativeFuelSpend + totalTripHighway + totalTripParking + totalLedgerExpenses;
+
+        // Tank estimation
+        const tankCap = Math.max(10, Number(state.settings.tankCapacity) || 55);
+        const refuelStartL = latestRefuel ? (latestRefuel.isFull ? tankCap : Math.min(tankCap, Number(latestRefuel.liters) + tankCap * 0.25)) : tankCap * 0.7;
+        const remainingFuelL = Math.max(0, Math.min(tankCap, refuelStartL - fuelSinceRefuel));
+        const tankPercent = (remainingFuelL / tankCap) * 100;
+        const estRangeKm = totalAvgLPer100 > 0 ? (remainingFuelL / totalAvgLPer100) * 100 : 0;
+
+        // Active trip
+        let activeTrip = sortedTrips.find(t => t.id === activeTripId);
+        if (!activeTrip && sortedTrips.length) {
+          activeTrip = sortedTrips[sortedTrips.length - 1];
+          activeTripId = activeTrip.id;
+        }
+
+        const totalCo2Kg = totalFuelUsedL * CO2_PER_LITER;
+
+        return {
+          sortedTrips,
+          sortedRefuels,
+          latestRefuel,
+          activeTrip,
+          totalTripDist,
+          totalOdometer: baseOdo,
+          totalFuelUsedL,
+          totalDurationMin,
+          overallAvgSpeed,
+          totalAvgLPer100,
+          distSinceRefuel,
+          fuelSinceRefuel,
+          totalRefuelCost,
+          totalRefuelLiters,
+          avgRefuelPrice,
+          totalTripHighway,
+          totalTripParking,
+          totalLedgerExpenses,
+          cumulativeFuelSpend,
+          cumulativeTotalCost,
+          remainingFuelL,
+          tankCap,
+          tankPercent,
+          estRangeKm,
+          totalCo2Kg
+        };
+      }
+
+      function applyTheme() {
+        document.documentElement.classList.toggle('dark', Boolean(state.settings.darkMode));
+      }
+
+      function updateNavUI() {
+        document.querySelectorAll('.nav-tab').forEach(btn => {
+          const isActive = btn.dataset.tab === activeTab;
+          btn.className = btn.className.replace(/bg-white|dark:bg-cockpit-900|text-cyan-600|dark:text-cyan-400|shadow-sm|text-slate-600|dark:text-slate-400|hover:text-slate-900|dark:hover:text-white/g, '').trim();
+          if (isActive) {
+            btn.classList.add('bg-white', 'dark:bg-cockpit-900', 'text-cyan-600', 'dark:text-cyan-400', 'shadow-sm');
+          } else {
+            btn.classList.add('text-slate-600', 'dark:text-slate-400', 'hover:text-slate-900', 'dark:hover:text-white');
+          }
+        });
+        document.querySelectorAll('.tab-panel').forEach(panel => {
+          panel.classList.toggle('hidden', panel.id !== `tab-${activeTab}`);
+        });
+      }
+
+      function renderAll() {
+        applyTheme();
+        updateNavUI();
+
+        const m = computeMetrics();
+        const price = Number(state.settings.fuelPrice) || 0;
+        const unitLabel = state.settings.unitConsumption;
+
+        document.getElementById('header-vehicle-label').textContent = `${state.settings.vehicleName} · ${state.settings.fuelGrade}`;
+        document.getElementById('unit-toggle-btn').textContent = unitLabel;
+        document.querySelectorAll('.unit-label').forEach(el => { el.textContent = unitLabel; });
+        document.querySelectorAll('.currency-label').forEach(el => { el.textContent = state.settings.currency; });
+        document.getElementById('quick-currency-symbol').textContent = state.settings.currency;
+
+        const quickPriceInput = document.getElementById('quick-fuel-price');
+        if (document.activeElement !== quickPriceInput) {
+          quickPriceInput.value = price.toFixed(2);
+        }
+
+        // Trip selector
+        const sel = document.getElementById('active-trip-select');
+        if (m.sortedTrips.length === 0) {
+          sel.innerHTML = `<option value="">暂无行程记录</option>`;
+        } else {
+          sel.innerHTML = [...m.sortedTrips].reverse().map(t =>
+            `<option value="${escapeHtml(t.id)}" ${t.id === m.activeTrip?.id ? 'selected' : ''}>${escapeHtml(t.date)} · ${escapeHtml(t.name)} (${Number(t.distanceKm).toFixed(1)} km)</option>`
+          ).join('');
+        }
+
+        // KPIs
+        const t = m.activeTrip;
+        if (t) {
+          const tDist = Number(t.distanceKm) || 0;
+          const tFuel = Number(t.fuelUsedL) || 0;
+          const tDur = Number(t.durationMin) || 0;
+          const tAvgSpeed = tDur > 0 ? (tDist / (tDur / 60)) : 0;
+          const tCons = tDist > 0 ? (tFuel / tDist) * 100 : 0;
+          const tFuelCost = tFuel * price;
+          const tExtras = (Number(t.highwayFee) || 0) + (Number(t.parkingFee) || 0);
+          const tTotalCost = tFuelCost + tExtras;
+          const tCo2 = tFuel * CO2_PER_LITER;
+
+          document.getElementById('kpi-single-dist').textContent = tDist.toFixed(1);
+          document.getElementById('kpi-single-dist-sub').textContent = `时长 ${tDur} 分钟 · 均速 ${tAvgSpeed.toFixed(1)} km/h`;
+          document.getElementById('kpi-trip-fuel-l').textContent = tFuel.toFixed(2);
+          document.getElementById('kpi-trip-fuel-cost').textContent = `约 ${fmtMoney(tFuelCost)} · 碳排放 ${tCo2.toFixed(1)} kg`;
+          document.getElementById('kpi-single-avg-fuel').textContent = formatConsumption(tCons);
+
+          const diff = tCons - m.totalAvgLPer100;
+          const vsEl = document.getElementById('kpi-single-vs-total');
+          if (m.totalAvgLPer100 <= 0) {
+            vsEl.textContent = '较总均油耗 —';
+            vsEl.className = 'mt-2 text-xs text-slate-500';
+          } else if (diff <= -0.05) {
+            vsEl.textContent = `较总均低 ${Math.abs(diff).toFixed(2)} L/100km（省油）`;
+            vsEl.className = 'mt-2 text-xs font-medium text-emerald-600 dark:text-emerald-400';
+          } else if (diff >= 0.05) {
+            vsEl.textContent = `较总均高 ${diff.toFixed(2)} L/100km（偏高）`;
+            vsEl.className = 'mt-2 text-xs font-medium text-amber-600 dark:text-amber-400';
+          } else {
+            vsEl.textContent = '与总均油耗持平';
+            vsEl.className = 'mt-2 text-xs text-cyan-600 dark:text-cyan-400';
+          }
+
+          document.getElementById('kpi-trip-total-cost').textContent = tTotalCost.toFixed(2);
+          document.getElementById('kpi-trip-cost-sub').textContent = `油费 ${fmtMoney(tFuelCost)} + 过路/停车 ${fmtMoney(tExtras)}`;
+        } else {
+          document.getElementById('kpi-single-dist').textContent = '0.0';
+          document.getElementById('kpi-single-dist-sub').textContent = '请先添加一条行程';
+          document.getElementById('kpi-trip-fuel-l').textContent = '0.00';
+          document.getElementById('kpi-trip-fuel-cost').textContent = `约 ${fmtMoney(0)}`;
+          document.getElementById('kpi-single-avg-fuel').textContent = '0.00';
+          document.getElementById('kpi-single-vs-total').textContent = '—';
+          document.getElementById('kpi-trip-total-cost').textContent = '0.00';
+          document.getElementById('kpi-trip-cost-sub').textContent = '暂无费用';
+        }
+
+        document.getElementById('kpi-total-dist').textContent = Math.round(m.totalOdometer).toLocaleString();
+        document.getElementById('kpi-total-dist-sub').textContent = `已记录 ${m.sortedTrips.length} 段行程 · 累计行驶 ${m.totalTripDist.toFixed(1)} km`;
+        document.getElementById('kpi-total-avg-fuel').textContent = formatConsumption(m.totalAvgLPer100);
+        const fuelCostPerKm = m.totalTripDist > 0 ? ((m.totalAvgLPer100 / 100) * price) : 0;
+        document.getElementById('kpi-total-avg-sub').textContent = `按当前油价每公里约 ${fmtMoney(fuelCostPerKm)}`;
+
+        document.getElementById('kpi-since-refuel-dist').textContent = m.distSinceRefuel.toFixed(1);
+        document.getElementById('kpi-since-refuel-sub').textContent = m.latestRefuel
+          ? `上次加油：${m.latestRefuel.date}（${m.latestRefuel.liters} L）`
+          : '尚未记录加油';
+
+        document.getElementById('kpi-cumulative-cost').textContent = m.cumulativeTotalCost.toFixed(2);
+        const otherTotal = m.totalTripHighway + m.totalTripParking + m.totalLedgerExpenses;
+        document.getElementById('kpi-cumulative-cost-sub').textContent = `油费 ${fmtMoney(m.cumulativeFuelSpend)} · 其他 ${fmtMoney(otherTotal)}`;
+
+        // Tank gauge
+        document.getElementById('tank-remaining-l').textContent = `剩余 ${m.remainingFuelL.toFixed(1)} L`;
+        document.getElementById('tank-percent').textContent = `${m.tankPercent.toFixed(0)}%`;
+        document.getElementById('tank-range-km').textContent = Math.round(m.estRangeKm);
+        document.getElementById('tank-capacity-label').textContent = `F (${m.tankCap}L)`;
+        const tankBar = document.getElementById('tank-bar');
+        tankBar.style.width = `${Math.max(2, Math.min(100, m.tankPercent))}%`;
+        if (m.tankPercent < 20) {
+          tankBar.className = 'h-full rounded-full bg-gradient-to-r from-rose-500 to-amber-500 transition-all duration-500';
+        } else if (m.tankPercent < 40) {
+          tankBar.className = 'h-full rounded-full bg-gradient-to-r from-amber-500 to-yellow-400 transition-all duration-500';
+        } else {
+          tankBar.className = 'h-full rounded-full bg-gradient-to-r from-emerald-500 via-cyan-500 to-sky-500 transition-all duration-500';
+        }
+
+        // Secondary stats
+        document.getElementById('stat-total-fuel-l').textContent = `${m.totalFuelUsedL.toFixed(1)} L`;
+        const h = Math.floor(m.totalDurationMin / 60);
+        const min = Math.round(m.totalDurationMin % 60);
+        document.getElementById('stat-total-duration').textContent = `${h}h ${min}m`;
+        document.getElementById('stat-avg-speed').textContent = `${m.overallAvgSpeed.toFixed(1)} km/h`;
+        document.getElementById('stat-total-co2').textContent = `${m.totalCo2Kg.toFixed(1)} kg`;
+
+        // Update calculator price if not focused
+        const calcPrice = document.getElementById('calc-price-input');
+        if (document.activeElement !== calcPrice) {
+          calcPrice.value = price.toFixed(2);
+        }
+        updateCalculator();
+
+        renderTables(m);
+        renderSettingsForm();
+        renderCharts(m);
+
+        // Chart button styles
+        document.querySelectorAll('.chart-mode-btn').forEach(btn => {
+          const active = btn.dataset.chart === chartMode;
+          btn.className = `chart-mode-btn px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+            active
+              ? 'bg-white dark:bg-cockpit-900 text-cyan-600 dark:text-cyan-400 shadow-sm'
+              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`;
+        });
+
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderTables(m) {
+        const price = Number(state.settings.fuelPrice) || 0;
+        const revTrips = [...m.sortedTrips].reverse();
+
+        // Recent trips (top 5)
+        const recentTbody = document.getElementById('recent-trips-tbody');
+        recentTbody.innerHTML = revTrips.slice(0, 5).map(t => {
+          const dist = Number(t.distanceKm) || 0;
+          const fuel = Number(t.fuelUsedL) || 0;
+          const cons = dist > 0 ? (fuel / dist) * 100 : 0;
+          const isEco = m.totalAvgLPer100 > 0 && cons <= m.totalAvgLPer100;
+          return `
+            <tr class="hover:bg-slate-50/80 dark:hover:bg-cockpit-800/40 cursor-pointer transition-colors" data-select-trip="${escapeHtml(t.id)}">
+              <td class="py-2.5 pr-3 font-mono text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">${escapeHtml(t.date)}</td>
+              <td class="py-2.5 pr-3 font-medium whitespace-nowrap">${escapeHtml(t.name)}</td>
+              <td class="py-2.5 pr-3 text-right font-mono">${dist.toFixed(1)}</td>
+              <td class="py-2.5 pr-3 text-right font-mono">${fuel.toFixed(2)}</td>
+              <td class="py-2.5 pr-3 text-right font-mono font-medium">${formatConsumption(cons)} <span class="text-[10px] text-slate-400">${state.settings.unitConsumption}</span></td>
+              <td class="py-2.5 pr-3 text-right font-mono text-amber-600 dark:text-amber-400">${fmtMoney(fuel * price)}</td>
+              <td class="py-2.5 text-right whitespace-nowrap">
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-medium ${isEco ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'}">
+                  ${isEco ? '节能' : '偏高'}
+                </span>
+              </td>
+            </tr>
+          `;
+        }).join('') || `<tr><td colspan="7" class="py-8 text-center text-slate-400 text-sm">暂无行程，点击右上角「记录行程」开始</td></tr>`;
+
+        // All trips with filter
+        const q = (document.getElementById('trip-search-input').value || '').trim().toLowerCase();
+        const filteredTrips = revTrips.filter(t =>
+          !q || t.name.toLowerCase().includes(q) || (t.note || '').toLowerCase().includes(q) || t.date.includes(q)
+        );
+        const allTripsBody = document.getElementById('all-trips-tbody');
+        const emptyTrips = document.getElementById('trips-empty-state');
+        if (filteredTrips.length === 0) {
+          allTripsBody.innerHTML = '';
+          emptyTrips.classList.remove('hidden');
+        } else {
+          emptyTrips.classList.add('hidden');
+          allTripsBody.innerHTML = filteredTrips.map(t => {
+            const dist = Number(t.distanceKm) || 0;
+            const fuel = Number(t.fuelUsedL) || 0;
+            const dur = Number(t.durationMin) || 0;
+            const cons = dist > 0 ? (fuel / dist) * 100 : 0;
+            const spd = dur > 0 ? (dist / (dur / 60)) : 0;
+            const extras = (Number(t.highwayFee) || 0) + (Number(t.parkingFee) || 0);
+            return `
+              <tr class="hover:bg-slate-50/80 dark:hover:bg-cockpit-800/40 transition-colors">
+                <td class="py-3 px-4 font-mono text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">${escapeHtml(t.date)}</td>
+                <td class="py-3 px-4">
+                  <div class="font-medium">${escapeHtml(t.name)}</div>
+                  ${t.note ? `<div class="text-[11px] text-slate-400">${escapeHtml(t.note)}</div>` : ''}
+                </td>
+                <td class="py-3 px-4 text-right font-mono">${dist.toFixed(1)} km</td>
+                <td class="py-3 px-4 text-right font-mono">${fuel.toFixed(2)} L</td>
+                <td class="py-3 px-4 text-right font-mono font-semibold">${formatConsumption(cons)} ${state.settings.unitConsumption}</td>
+                <td class="py-3 px-4 text-right font-mono text-slate-500 dark:text-slate-400">${spd.toFixed(1)} km/h</td>
+                <td class="py-3 px-4 text-right font-mono text-amber-600 dark:text-amber-400">${fmtMoney(fuel * price)}</td>
+                <td class="py-3 px-4 text-right font-mono text-slate-600 dark:text-slate-300">${fmtMoney(extras)}</td>
+                <td class="py-3 px-4 text-right">
+                  <button data-delete-trip="${escapeHtml(t.id)}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors" title="删除行程">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                  </button>
+                </td>
+              </tr>
+            `;
+          }).join('');
+        }
+
+        // Refuels
+        document.getElementById('refuel-stat-count').textContent = `${m.sortedRefuels.length} 次`;
+        document.getElementById('refuel-stat-avg-price').textContent = `${fmtMoney(m.avgRefuelPrice)} /L`;
+        document.getElementById('refuel-stat-total-cost').textContent = fmtMoney(m.totalRefuelCost);
+
+        document.getElementById('all-refuels-tbody').innerHTML = [...m.sortedRefuels].reverse().map(r => `
+          <tr class="hover:bg-slate-50/80 dark:hover:bg-cockpit-800/40 transition-colors">
+            <td class="py-3 px-4 font-mono text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">${escapeHtml(r.date)}</td>
+            <td class="py-3 px-4 font-medium">${escapeHtml(r.station || '加油站')}</td>
+            <td class="py-3 px-4 text-right font-mono">${Number(r.odometerKm).toLocaleString()} km</td>
+            <td class="py-3 px-4 text-right font-mono text-amber-600 dark:text-amber-400">${fmtMoney(Number(r.pricePerL))}/L</td>
+            <td class="py-3 px-4 text-right font-mono">${Number(r.liters).toFixed(2)} L</td>
+            <td class="py-3 px-4 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">${fmtMoney(Number(r.liters) * Number(r.pricePerL))}</td>
+            <td class="py-3 px-4 text-center">
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-medium ${r.isFull ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-slate-200/70 dark:bg-cockpit-700 text-slate-500'}">
+                ${r.isFull ? '已加满' : '部分'}
+              </span>
+            </td>
+            <td class="py-3 px-4 text-right">
+              <button data-delete-refuel="${escapeHtml(r.id)}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors" title="删除记录">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </td>
+          </tr>
+        `).join('') || `<tr><td colspan="8" class="py-10 text-center text-slate-400 text-sm">暂无加油记录</td></tr>`;
+
+        // Expenses
+        const fuelPerKm = m.totalTripDist > 0 ? (m.totalAvgLPer100 / 100) * price : 0;
+        const totalPerKm = m.totalTripDist > 0 ? (m.cumulativeTotalCost / m.totalTripDist) : 0;
+        document.getElementById('exp-fuel-per-km').textContent = `${fmtMoney(fuelPerKm)} /km`;
+        document.getElementById('exp-total-per-km').textContent = `${fmtMoney(totalPerKm)} /km`;
+        document.getElementById('exp-trip-extras').textContent = fmtMoney(m.totalTripHighway + m.totalTripParking);
+        document.getElementById('exp-ledger-total').textContent = fmtMoney(m.totalLedgerExpenses);
+
+        const sortedExp = [...state.expenses].sort((a, b) => b.date.localeCompare(a.date));
+        document.getElementById('all-expenses-tbody').innerHTML = sortedExp.map(e => `
+          <tr class="hover:bg-slate-50/80 dark:hover:bg-cockpit-800/40 transition-colors">
+            <td class="py-3 px-4 font-mono text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">${escapeHtml(e.date)}</td>
+            <td class="py-3 px-4">
+              <span class="px-2 py-0.5 rounded-lg text-xs font-medium bg-violet-500/15 text-violet-700 dark:text-violet-400">${escapeHtml(e.category)}</span>
+            </td>
+            <td class="py-3 px-4 text-slate-600 dark:text-slate-300">${escapeHtml(e.note || '—')}</td>
+            <td class="py-3 px-4 text-right font-mono font-semibold">${fmtMoney(Number(e.amount))}</td>
+            <td class="py-3 px-4 text-right">
+              <button data-delete-expense="${escapeHtml(e.id)}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors" title="删除费用">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </td>
+          </tr>
+        `).join('') || `<tr><td colspan="5" class="py-10 text-center text-slate-400 text-sm">暂无其他费用记录</td></tr>`;
+      }
+
+      function renderSettingsForm() {
+        document.getElementById('set-vehicle-name').value = state.settings.vehicleName;
+        document.getElementById('set-fuel-grade').value = state.settings.fuelGrade;
+        document.getElementById('set-fuel-price').value = Number(state.settings.fuelPrice).toFixed(2);
+        document.getElementById('set-currency').value = state.settings.currency;
+        document.getElementById('set-tank-cap').value = state.settings.tankCapacity;
+        document.getElementById('set-initial-odo').value = state.settings.initialOdometer;
+      }
+
+      function updateCalculator() {
+        const dist = Number(document.getElementById('calc-dist-input').value) || 0;
+        const cons = Number(document.getElementById('calc-cons-input').value) || 0;
+        const price = Number(document.getElementById('calc-price-input').value) || 0;
+
+        document.getElementById('calc-dist-val').textContent = dist;
+        document.getElementById('calc-cons-val').textContent = cons.toFixed(1);
+
+        const liters = (dist * cons) / 100;
+        const cost = liters * price;
+        const perKm = dist > 0 ? cost / dist : 0;
+
+        document.getElementById('calc-out-liters').textContent = `${liters.toFixed(2)} L`;
+        document.getElementById('calc-out-cost').textContent = fmtMoney(cost);
+        document.getElementById('calc-out-perkm').textContent = fmtMoney(perKm);
+      }
+
+      function renderCharts(m) {
+        if (!window.Chart) return;
+        const isDark = Boolean(state.settings.darkMode);
+        const textColor = isDark ? '#94a3b8' : '#475569';
+        const gridColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(148,163,184,0.22)';
+
+        // 1. Trend Chart
+        const trendCtx = document.getElementById('trendChart');
+        if (trendChartInstance) trendChartInstance.destroy();
+
+        let labels = [], data = [], labelName = '', stroke = '#06b6d4', fill = 'rgba(6,182,212,0.16)';
+        if (chartMode === 'consumption') {
+          labels = m.sortedTrips.map(t => t.date.slice(5));
+          data = m.sortedTrips.map(t => Number(t.distanceKm) > 0 ? Number(((t.fuelUsedL / t.distanceKm) * 100).toFixed(2)) : 0);
+          labelName = '单次平均油耗 (L/100km)';
+          stroke = '#10b981';
+          fill = 'rgba(16,185,129,0.16)';
+        } else if (chartMode === 'price') {
+          labels = m.sortedRefuels.map(r => r.date.slice(5));
+          data = m.sortedRefuels.map(r => Number(Number(r.pricePerL).toFixed(2)));
+          labelName = `加油油价 (${state.settings.currency}/L)`;
+          stroke = '#f59e0b';
+          fill = 'rgba(245,158,11,0.16)';
+        } else {
+          labels = m.sortedTrips.map(t => t.date.slice(5));
+          data = m.sortedTrips.map(t => Number(Number(t.distanceKm).toFixed(1)));
+          labelName = '单次行驶里程 (km)';
+          stroke = '#06b6d4';
+          fill = 'rgba(6,182,212,0.16)';
+        }
+
+        trendChartInstance = new Chart(trendCtx, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [{
+              label: labelName,
+              data,
+              borderColor: stroke,
+              backgroundColor: fill,
+              borderWidth: 2.5,
+              tension: 0.35,
+              fill: true,
+              pointRadius: 4,
+              pointHoverRadius: 6,
+              pointBackgroundColor: stroke
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                backgroundColor: isDark ? '#0f172a' : '#ffffff',
+                titleColor: isDark ? '#f1f5f9' : '#0f172a',
+                bodyColor: isDark ? '#cbd5e1' : '#334155',
+                borderColor: gridColor,
+                borderWidth: 1
+              }
+            },
+            scales: {
+              x: { ticks: { color: textColor, font: { size: 11 } }, grid: { display: false } },
+              y: { ticks: { color: textColor, font: { size: 11 } }, grid: { color: gridColor }, beginAtZero: chartMode === 'distance' }
+            }
+          }
+        });
+
+        // 2. Doughnut Cost Chart
+        const dCtx = document.getElementById('costDoughnutChart');
+        if (doughnutChartInstance) doughnutChartInstance.destroy();
+
+        const catMap = { '燃油费': m.cumulativeFuelSpend, '过路费': m.totalTripHighway, '停车费': m.totalTripParking };
+        state.expenses.forEach(e => {
+          const k = e.category === '过路费' ? '过路费' : e.category === '停车' ? '停车费' : e.category;
+          catMap[k] = (catMap[k] || 0) + (Number(e.amount) || 0);
+        });
+        const entries = Object.entries(catMap).filter(([, v]) => v > 0);
+        const palette = ['#f59e0b', '#06b6d4', '#8b5cf6', '#10b981', '#ec4899', '#3b82f6', '#64748b'];
+
+        doughnutChartInstance = new Chart(dCtx, {
+          type: 'doughnut',
+          data: {
+            labels: entries.map(([k]) => k),
+            datasets: [{
+              data: entries.map(([, v]) => Number(v.toFixed(2))),
+              backgroundColor: entries.map((_, i) => palette[i % palette.length]),
+              borderWidth: 0,
+              hoverOffset: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '66%',
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  label: (ctx) => `${ctx.label}: ${fmtMoney(ctx.raw)}`
+                }
+              }
+            }
+          }
+        });
+
+        const totalSum = entries.reduce((s, [, v]) => s + v, 0);
+        document.getElementById('cost-legend').innerHTML = entries.map(([k, v], i) => `
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="flex items-center gap-1.5 truncate text-slate-600 dark:text-slate-300">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${palette[i % palette.length]}"></span>
+              ${escapeHtml(k)}
+            </span>
+            <span class="font-mono text-[11px] text-slate-500 dark:text-slate-400">${totalSum > 0 ? ((v / totalSum) * 100).toFixed(0) : 0}%</span>
+          </div>
+        `).join('');
+
+        // 3. Monthly Expenses Bar Chart
+        const mCtx = document.getElementById('monthlyExpenseChart');
+        if (monthlyChartInstance) monthlyChartInstance.destroy();
+        const monthlyMap = {};
+        const addMonth = (dateStr, key, val) => {
+          const ym = (dateStr || '').slice(0, 7) || '未知';
+          if (!monthlyMap[ym]) monthlyMap[ym] = { fuel: 0, other: 0 };
+          monthlyMap[ym][key] += val;
+        };
+        m.sortedRefuels.forEach(r => addMonth(r.date, 'fuel', Number(r.liters) * Number(r.pricePerL)));
+        m.sortedTrips.forEach(t => addMonth(t.date, 'other', (Number(t.highwayFee) || 0) + (Number(t.parkingFee) || 0)));
+        state.expenses.forEach(e => addMonth(e.date, 'other', Number(e.amount) || 0));
+
+        const months = Object.keys(monthlyMap).sort();
+        monthlyChartInstance = new Chart(mCtx, {
+          type: 'bar',
+          data: {
+            labels: months,
+            datasets: [
+              { label: '加油费用', data: months.map(k => Number(monthlyMap[k].fuel.toFixed(2))), backgroundColor: '#f59e0b', borderRadius: 6 },
+              { label: '过路/停车/其他', data: months.map(k => Number(monthlyMap[k].other.toFixed(2))), backgroundColor: '#8b5cf6', borderRadius: 6 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: { stacked: true, ticks: { color: textColor }, grid: { display: false } },
+              y: { stacked: true, ticks: { color: textColor }, grid: { color: gridColor } }
+            },
+            plugins: {
+              legend: { labels: { color: textColor, font: { size: 11 } } }
+            }
+          }
+        });
+      }
+
+      // Download helper
+      function downloadFile(filename, content, mime) {
+        const blob = new Blob([content], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 500);
+      }
+
+      // ==================== EVENT LISTENERS ====================
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeTab = btn.dataset.tab;
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('[data-jump-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeTab = btn.dataset.jumpTab;
+          renderAll();
+        });
+      });
+
+      document.getElementById('theme-toggle-btn').addEventListener('click', () => {
+        state.settings.darkMode = !state.settings.darkMode;
+        saveState();
+        renderAll();
+      });
+
+      document.getElementById('unit-toggle-btn').addEventListener('click', () => {
+        state.settings.unitConsumption = state.settings.unitConsumption === 'L/100km' ? 'km/L' : 'L/100km';
+        saveState();
+        renderAll();
+        showToast(`油耗单位已切换为 ${state.settings.unitConsumption}`, 'info');
+      });
+
+      document.getElementById('active-trip-select').addEventListener('change', (e) => {
+        activeTripId = e.target.value;
+        renderAll();
+      });
+
+      document.getElementById('quick-fuel-price').addEventListener('input', (e) => {
+        const v = parseFloat(e.target.value);
+        if (Number.isFinite(v) && v > 0) {
+          state.settings.fuelPrice = v;
+          saveState();
+          renderAll();
+        }
+      });
+
+      document.querySelectorAll('.chart-mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          chartMode = btn.dataset.chart;
+          renderAll();
+        });
+      });
+
+      // Calculator inputs
+      ['calc-dist-input', 'calc-cons-input', 'calc-price-input'].forEach(id => {
+        document.getElementById(id).addEventListener('input', updateCalculator);
+      });
+
+      // Modals
+      document.getElementById('quick-add-btn').addEventListener('click', () => openModal('trip-modal'));
+      document.getElementById('add-trip-btn-2').addEventListener('click', () => openModal('trip-modal'));
+      document.getElementById('open-refuel-modal-btn').addEventListener('click', () => openModal('refuel-modal'));
+      document.getElementById('add-refuel-btn-2').addEventListener('click', () => openModal('refuel-modal'));
+      document.getElementById('open-expense-modal-btn').addEventListener('click', () => openModal('expense-modal'));
+      document.getElementById('add-expense-btn-2').addEventListener('click', () => openModal('expense-modal'));
+
+      document.querySelectorAll('[data-close-modal]').forEach(btn => {
+        btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+      });
+
+      document.getElementById('confirm-cancel-btn').addEventListener('click', () => {
+        pendingConfirmAction = null;
+        closeModal('confirm-modal');
+      });
+      document.getElementById('confirm-ok-btn').addEventListener('click', () => {
+        if (pendingConfirmAction) pendingConfirmAction();
+        pendingConfirmAction = null;
+        closeModal('confirm-modal');
+      });
+
+      // Forms
+      document.getElementById('trip-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const newTrip = {
+          id: 't_' + Date.now(),
+          date: fd.get('date'),
+          name: fd.get('name').trim(),
+          distanceKm: parseFloat(fd.get('distanceKm')),
+          fuelUsedL: parseFloat(fd.get('fuelUsedL')),
+          durationMin: parseInt(fd.get('durationMin'), 10) || 0,
+          highwayFee: parseFloat(fd.get('highwayFee')) || 0,
+          parkingFee: parseFloat(fd.get('parkingFee')) || 0,
+          note: (fd.get('note') || '').trim()
+        };
+        state.trips.push(newTrip);
+        activeTripId = newTrip.id;
+        saveState();
+        e.target.reset();
+        closeModal('trip-modal');
+        renderAll();
+        showToast('行程已保存');
+      });
+
+      document.getElementById('refuel-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const priceVal = parseFloat(fd.get('pricePerL'));
+        state.refuels.push({
+          id: 'r_' + Date.now(),
+          date: fd.get('date'),
+          odometerKm: parseFloat(fd.get('odometerKm')),
+          pricePerL: priceVal,
+          liters: parseFloat(fd.get('liters')),
+          isFull: fd.get('isFull') === 'on',
+          station: (fd.get('station') || '').trim()
+        });
+        if (Number.isFinite(priceVal) && priceVal > 0) {
+          state.settings.fuelPrice = priceVal;
+        }
+        saveState();
+        e.target.reset();
+        closeModal('refuel-modal');
+        renderAll();
+        showToast('加油记录已保存，默认油价已同步');
+      });
+
+      document.getElementById('expense-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        state.expenses.push({
+          id: 'e_' + Date.now(),
+          date: fd.get('date'),
+          category: fd.get('category'),
+          amount: parseFloat(fd.get('amount')),
+          note: (fd.get('note') || '').trim()
+        });
+        saveState();
+        e.target.reset();
+        closeModal('expense-modal');
+        renderAll();
+        showToast('费用记录已保存');
+      });
+
+      document.getElementById('settings-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        state.settings.vehicleName = document.getElementById('set-vehicle-name').value.trim() || '我的座驾';
+        state.settings.fuelGrade = document.getElementById('set-fuel-grade').value;
+        state.settings.fuelPrice = Math.max(0.1, parseFloat(document.getElementById('set-fuel-price').value) || 7.85);
+        state.settings.currency = document.getElementById('set-currency').value;
+        state.settings.tankCapacity = Math.max(10, parseFloat(document.getElementById('set-tank-cap').value) || 55);
+        state.settings.initialOdometer = Math.max(0, parseFloat(document.getElementById('set-initial-odo').value) || 0);
+        saveState();
+        renderAll();
+        showToast('车辆设置已更新');
+      });
+
+      // Search & delegated clicks
+      document.getElementById('trip-search-input').addEventListener('input', () => renderTables(computeMetrics()));
+
+      document.body.addEventListener('click', (e) => {
+        const selectRow = e.target.closest('[data-select-trip]');
+        if (selectRow) {
+          activeTripId = selectRow.dataset.selectTrip;
+          renderAll();
+          showToast('已切换当前查看行程', 'info');
+          return;
+        }
+        const delTrip = e.target.closest('[data-delete-trip]');
+        if (delTrip) {
+          const id = delTrip.dataset.deleteTrip;
+          openConfirm('删除行程', '确定要删除这条行程记录吗？此操作无法撤销。', () => {
+            state.trips = state.trips.filter(t => t.id !== id);
+            if (activeTripId === id) activeTripId = null;
+            saveState();
+            renderAll();
+            showToast('已删除行程');
+          });
+          return;
+        }
+        const delRefuel = e.target.closest('[data-delete-refuel]');
+        if (delRefuel) {
+          const id = delRefuel.dataset.deleteRefuel;
+          openConfirm('删除加油记录', '确定要删除这条加油记录吗？', () => {
+            state.refuels = state.refuels.filter(r => r.id !== id);
+            saveState();
+            renderAll();
+            showToast('已删除加油记录');
+          });
+          return;
+        }
+        const delExp = e.target.closest('[data-delete-expense]');
+        if (delExp) {
+          const id = delExp.dataset.deleteExpense;
+          openConfirm('删除费用记录', '确定要删除这条费用记录吗？', () => {
+            state.expenses = state.expenses.filter(ex => ex.id !== id);
+            saveState();
+            renderAll();
+            showToast('已删除费用记录');
+          });
+        }
+      });
+
+      // Export / Import / Reset
+      document.getElementById('export-json-btn').addEventListener('click', () => {
+        downloadFile('driving_data_backup.json', JSON.stringify(state, null, 2), 'application/json');
+        showToast('JSON 备份已导出');
+      });
+
+      document.getElementById('export-csv-btn').addEventListener('click', () => {
+        const header = ['日期', '行程名称', '里程(km)', '耗油(L)', '百公里油耗(L/100km)', '时长(分钟)', '过路费', '停车费', '备注'];
+        const rows = state.trips.map(t => {
+          const cons = t.distanceKm > 0 ? ((t.fuelUsedL / t.distanceKm) * 100).toFixed(2) : '0';
+          return [t.date, `"${String(t.name).replace(/"/g, '""')}"`, t.distanceKm, t.fuelUsedL, cons, t.durationMin, t.highwayFee, t.parkingFee, `"${String(t.note || '').replace(/"/g, '""')}"`].join(',');
+        });
+        downloadFile('driving_trips.csv', '\uFEFF' + [header.join(','), ...rows].join('\n'), 'text/csv;charset=utf-8');
+        showToast('行程 CSV 已导出');
+      });
+
+      document.getElementById('import-json-input').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result));
+            if (!parsed.settings || !Array.isArray(parsed.trips) || !Array.isArray(parsed.refuels)) {
+              throw new Error('Invalid structure');
+            }
+            state = parsed;
+            if (!Array.isArray(state.expenses)) state.expenses = [];
+            activeTripId = null;
+            saveState();
+            renderAll();
+            showToast('数据已成功导入恢复');
+          } catch (err) {
+            showToast('导入失败：JSON 文件格式不正确', 'error');
+          }
+          e.target.value = '';
+        };
+        reader.readAsText(file);
+      });
+
+      document.getElementById('reset-demo-btn').addEventListener('click', () => {
+        openConfirm('恢复示例数据', '这将覆盖当前所有本地数据并恢复到初始示例数据，是否继续？', () => {
+          state = deepClone(DEFAULT_DATA);
+          activeTripId = null;
+          saveState();
+          renderAll();
+          showToast('已恢复默认示例数据');
+        });
+      });
+
+      document.getElementById('clear-all-btn').addEventListener('click', () => {
+        openConfirm('清空全部记录', '确定要清空所有行程、加油与费用记录吗？建议先导出备份。', () => {
+          state.trips = [];
+          state.refuels = [];
+          state.expenses = [];
+          activeTripId = null;
+          saveState();
+          renderAll();
+          showToast('已清空全部记录', 'info');
+        });
+      });
+
+      // Init
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
